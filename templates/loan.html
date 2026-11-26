@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ record.label }} | Lab Equipment Loans{% endblock %}
+
+<!-- Each action carries the form token. The server decides permission and state. -->
+{% macro action_button(action, label) %}
+<form action="{{ url_for('loan_action', loan_id=record.id) }}" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button name="action" value="{{ action }}">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% block content %}
+<a href="{{ url_for('dashboard') }}">Back to loans</a>
+<section class="panel">
+    <h1>{{ record.label }}</h1>
+    <dl>
+        <dt>Status</dt><dd>{{ record.state | title }}</dd>
+        <dt>Loan reference</dt><dd>{{ record.id[:8] }}</dd>
+        <dt>Loan slot</dt><dd>{{ slot_label(record.slot) }}</dd>
+        <dt>Pickup contact</dt><dd>{{ contact }}</dd>
+        {% if record.condition %}
+            <dt>Return condition</dt><dd>{{ record.condition | capitalize }}</dd>
+        {% endif %}
+    </dl>
+    <div class="actions">
+    {% if g.user.role == "technician" %}
+        {% if record.state == "pending" %}
+            {{ action_button("approve", "Approve") }}
+            {{ action_button("reject", "Reject") }}
+        {% elif record.state == "approved" %}
+            {{ action_button("collect", "Record pickup") }}
+        {% elif record.state == "collected" %}
+            <form action="{{ url_for('loan_action', loan_id=record.id) }}" method="post">
+                <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+                <label for="condition">Return condition</label>
+                <select id="condition" name="condition" required>
+                {% for condition in conditions %}
+                    <option value="{{ condition }}">{{ condition | capitalize }}</option>
+                {% endfor %}
+                </select>
+                <button name="action" value="return">Record return</button>
+            </form>
+        {% endif %}
+    {% else %}
+        {% if record.state in ("pending", "approved") %}
+            {{ action_button("cancel", "Cancel request") }}
+        {% elif record.state == "returned" %}
+            <a class="button" href="{{ url_for('confirmation', loan_id=record.id) }}">
+                Download return confirmation
+            </a>
+        {% endif %}
+    {% endif %}
+    </div>
+</section>
+{% endblock %}
