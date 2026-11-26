@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+{% if g.user.role == "student" %}
+    <h1>Borrow lab equipment</h1>
+    <section class="panel">
+        <h2>Request a loan</h2>
+        <form method="post" action="{{ url_for('request_loan') }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+            <div class="fields">
+                <div>
+                    <label for="equipment">Equipment</label>
+                    <select id="equipment" name="equipment" required>
+                        {% for item in items %}
+                            <option value="{{ item.id }}">{{ item.label }} · {{ item.location }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="slot">One-hour slot</label>
+                    <select id="slot" name="slot" required>
+                        {% for slot in slots %}
+                            <option value="{{ slot }}">{{ slot_label(slot) }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="contact">Pickup contact</label>
+                    <input id="contact" name="contact" type="email" maxlength="100"
+                           placeholder="student-a@example.test" required>
+                    <p class="hint">Use a fictional address ending in @example.test.</p>
+                </div>
+            </div>
+            <button>Submit request</button>
+        </form>
+    </section>
+    <h2>My loans</h2>
+{% else %}
+    <h1>Technician queue</h1>
+{% endif %}
+
+<section class="panel">
+    {% if loans %}
+    <ul class="loan-list" aria-label="Loans">
+        {% for loan in loans %}
+        <li>
+            <div>
+                <a href="{{ url_for('loan_detail', loan_id=loan.id) }}">{{ loan.label }}</a>
+                <span class="hint">{{ slot_label(loan.slot) }} · Ref {{ loan.id[:8] }}</span>
+            </div>
+            <span class="status">{{ loan.state | title }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+        <p>No loans to display.</p>
+    {% endif %}
+</section>
+{% endblock %}
