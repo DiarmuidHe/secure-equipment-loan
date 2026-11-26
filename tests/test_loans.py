@@ -1,0 +1,118 @@
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.exceptions import InvalidTag
+
+from app import create_app
+from db import connect
+from manage import init_instance
+from security import open_contact, seal_contact, verify_proof
+
+ORIGIN = "https://127.0.0.1"
+SLOT = 1_893_456_000  # Fixed UTC hour for both the form and the pickup route.
+CONTACT_A = "student-a@example.test"
+CONTACT_B = "student-b@example.test"
+CSRF = re.compile(rb'name="csrf" value="([A-Za-z0-9_-]+)"')
+
+
+class ContactEncryptionTests(unittest.TestCase):
+    def test_contact_can_only_be_opened_with_its_loan_id(self):
+        key = bytes(range(32))  # Fixed key for this isolated unit test.
+        loan_id = "1" * 32
+        stored = seal_contact(key, loan_id, CONTACT_A)
+
+        self.assertEqual(open_contact(key, loan_id, stored), CONTACT_A)
+        with self.assertRaises(InvalidTag):
+            open_contact(key, "2" * 32, stored)
+
+
+class LoanTests(unittest.TestCase):
+    def setUp(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
+        self.instance = Path(workspace) / "instance"
+        credentials, _ = init_instance(self.instance)
+        self.passwords = dict(credentials)
+        self.database = self.instance / "loans.sqlite3"
+        self.app = create_app(self.instance)
+        self.app.config["TESTING"] = True
+        self.addCleanup(self.app.extensions["loan_audit_handler"].close)
+        self.enterContext(patch("app.current_slot", return_value=SLOT))
+
+    def get(self, client, path):
+        return client.get(path, base_url=ORIGIN)
+
+    def post(self, client, path, **data):
+        return client.post(path, data=data, base_url=ORIGIN)
+
+    def csrf(self, client, page):
+        response = self.get(client, page)
+        self.assertEqual(response.status_code, 200)
+        match = CSRF.search(response.data)
+        self.assertIsNotNone(match)
+        return match[1].decode("ascii")
+
+    def signed_in(self, alias):
+        client = self.app.test_client()
+        token = self.csrf(client, "/login")
+        response = self.post(
+            client, "/login", csrf=token, alias=alias, password=self.passwords[alias]
+        )
+        self.assertEqual(response.status_code, 303)
+        return client
+
+    def submit_loan(self, client, contact):
+        token = self.csrf(client, "/")
+        response = self.post(client, "/loans", csrf=token, equipment="1", slot=SLOT, contact=contact)
+        self.assertEqual(response.status_code, 303)
+        return response.headers["Location"]
+
+    def act(self, client, loan, action, **fields):
+        token = self.csrf(client, "/")
+        return self.post(client, loan + "/actions", csrf=token, action=action, **fields)
+
+    def test_loan_lifecycle_stores_ciphertext_and_issues_signed_confirmation(self):
+        owner = self.signed_in("student-a")
+        staff = self.signed_in("lab-tech")
+        loan = self.submit_loan(owner, CONTACT_A)
+
+        detail = self.get(owner, loan)
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn(CONTACT_A.encode(), detail.data)
+        with connect(self.database) as connection:
+            row = connection.execute(
+                "SELECT contact FROM loans WHERE id = ?", (loan.rsplit("/", 1)[1],)
+            ).fetchone()
+        self.assertIsNotNone(row)
+        self.assertNotIn(CONTACT_A.encode(), row["contact"])
+
+        self.assertEqual(self.act(staff, loan, "approve").status_code, 303)
+        self.assertEqual(self.act(staff, loan, "collect").status_code, 303)
+        self.assertEqual(self.act(staff, loan, "return", condition="good").status_code, 303)
+
+        confirmation = self.get(owner, loan + "/confirmation")
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertNotIn(CONTACT_A.encode(), confirmation.data)
+        verify_proof(confirmation.data, self.instance / "private" / "return-public.pem")
+
+    def test_other_student_cannot_read_or_cancel_and_owner_cannot_approve(self):
+        owner = self.signed_in("student-a")
+        other = self.signed_in("student-b")
+        loan = self.submit_loan(owner, CONTACT_A)
+
+        self.assertEqual(self.get(other, loan).status_code, 404)
+        self.assertEqual(self.act(other, loan, "cancel").status_code, 404)
+        self.assertEqual(self.act(owner, loan, "approve").status_code, 403)
+
+    def test_second_approval_for_same_item_and_slot_is_rejected(self):
+        first = self.submit_loan(self.signed_in("student-a"), CONTACT_A)
+        second = self.submit_loan(self.signed_in("student-b"), CONTACT_B)
+        staff = self.signed_in("lab-tech")
+
+        self.assertEqual(self.act(staff, first, "approve").status_code, 303)
+        self.assertEqual(self.act(staff, second, "approve").status_code, 409)
+        with connect(self.database) as connection:
+            states = connection.execute("SELECT state FROM loans ORDER BY state").fetchall()
+        self.assertEqual([row["state"] for row in states], ["approved", "pending"])

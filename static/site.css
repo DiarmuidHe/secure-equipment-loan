@@ -1,0 +1,82 @@
+:root {
+    color-scheme: light;
+    color: #18282c;
+    background: #edf4f2;
+    font: 100%/1.55 system-ui, sans-serif;
+    --accent: #125a53;
+    --line: #c9d9d6;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--accent); }
+a:hover { text-decoration-thickness: .14em; }
+:focus-visible { outline: 3px solid #c06a1a; outline-offset: 3px; }
+
+.wrap { width: min(66rem, calc(100% - 2rem)); margin-inline: auto; }
+.site-header { background: #153f3d; color: white; }
+.site-header nav, .actions {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    flex-wrap: wrap;
+}
+.site-header nav { min-height: 4rem; padding-block: .65rem; }
+.brand { color: white; font-weight: 750; margin-inline-end: auto; }
+.account { color: #d6eeea; }
+main { padding-block: 2.5rem; }
+h1 { font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.15; }
+h1, h2 { margin: 0 0 1rem; }
+.panel {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: .9rem;
+    padding: clamp(1rem, 4vw, 2rem);
+    margin-block: 1rem 1.6rem;
+}
+.login { max-width: 28rem; margin-inline: auto; }
+.fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: .85rem;
+}
+label { display: block; font-weight: 650; }
+input, select {
+    width: 100%;
+    margin: .3rem 0 .7rem;
+    padding: .54rem;
+    color: inherit;
+    background: white;
+    border: 1px solid #728984;
+    border-radius: .35rem;
+    font: inherit;
+}
+button, .button {
+    display: inline-block;
+    padding: .55rem .9rem;
+    color: white;
+    background: var(--accent);
+    border: 1px solid transparent;
+    border-radius: .4rem;
+    font: inherit;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+}
+button:hover, .button:hover { background: #0c443f; }
+.quiet { border-color: #accdca; background: transparent; }
+.hint { display: block; margin: 0 0 .6rem; color: #496260; font-size: .92rem; }
+.notice { color: #802816; }
+.loan-list { list-style: none; margin: 0; padding: 0; }
+.loan-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: .75rem;
+}
+.loan-list li + li { border-top: 1px solid var(--line); }
+.status { background: #e2efed; border-radius: .4rem; padding: .18rem .45rem; }
+dl { overflow-wrap: anywhere; }
+dt { font-weight: 650; }
+dd { margin: 0 0 .75rem; }
