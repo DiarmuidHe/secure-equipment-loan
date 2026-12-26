@@ -3,3 +3,10 @@ __pycache__/
 instance/
 evidence/
 *.pyc
+
+
+Login.txt
+*.key
+*-private.pem
+tls-key.pem
+*.sqlite3
