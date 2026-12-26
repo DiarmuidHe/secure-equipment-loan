@@ -4,25 +4,43 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from accounts import MAX_PASSWORD, MIN_PASSWORD, password_problem
+from accounts import MAX_PASSWORD, MIN_PASSWORD, add_account, password_problem
 from db import connect
 from manage import init_instance
 
-
-class SetupPasswordTests(unittest.TestCase):
-    def test_only_the_technician_setup_password_is_marked_for_change(self):
+class AccountStorageTests(unittest.TestCase):
+    def setUp(self):
         workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
-        instance = Path(workspace) / "instance"
-        init_instance(instance)
+        init_instance(Path(workspace) / "instance")
+        self.database = Path(workspace) / "instance" / "loans.sqlite3"
 
-        with connect(instance / "loans.sqlite3") as connection:
-            marked = connection.execute("SELECT alias FROM users WHERE must_change = 1").fetchall()
-        self.assertEqual([row["alias"] for row in marked], ["lab-tech"])
+    def accounts(self):
+        with connect(self.database) as connection:
+            return connection.execute("SELECT * FROM users ORDER BY id").fetchall()
+
+    def test_setup_creates_only_a_technician_with_a_one_time_password(self):
+        found = [(row["alias"], row["role"], row["must_change"]) for row in self.accounts()]
+        self.assertEqual(found, [("lab-tech", "technician", 1)])
 
         # The database itself refuses any value other than 0 or 1.
         with self.assertRaises(sqlite3.IntegrityError):
-            with connect(instance / "loans.sqlite3", write=True) as connection:
+            with connect(self.database, write=True) as connection:
                 connection.execute("UPDATE users SET must_change = 2")
+
+    def test_same_password_is_stored_as_different_salted_hashes(self):
+        password = "violet kettle sails north"
+        add_account(self.database, "first-user", "student", password)
+        add_account(self.database, "second-user", "student", password)
+        first, second = self.accounts()[1:]
+
+        self.assertNotEqual(first["salt"], second["salt"])
+        self.assertNotEqual(first["password_hash"], second["password_hash"])
+        self.assertNotIn(password.encode(), self.database.read_bytes())
+
+    def test_a_username_can_only_be_used_once(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            add_account(self.database, "lab-tech", "student", "violet kettle sails north")
+        self.assertEqual(len(self.accounts()), 1)
 
 
 class PasswordRuleTests(unittest.TestCase):

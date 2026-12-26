@@ -1,4 +1,5 @@
 import re
+import secrets
 import ssl
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from cryptography.exceptions import InvalidTag
 
+from accounts import add_account
 from app import create_app
 from db import connect
 from manage import init_instance, renew_certificate
@@ -65,6 +67,9 @@ class LoanTests(unittest.TestCase):
         credentials, _ = init_instance(self.instance)
         self.passwords = dict(credentials)
         self.database = self.instance / "loans.sqlite3"
+        for alias in ("student-a", "student-b"):
+            self.passwords[alias] = secrets.token_urlsafe(20)
+            add_account(self.database, alias, "student", self.passwords[alias])
         self.app = create_app(self.instance)
         self.app.config["TESTING"] = True
         self.addCleanup(self.app.extensions["loan_audit_handler"].close)

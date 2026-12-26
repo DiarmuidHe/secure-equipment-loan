@@ -1,3 +1,8 @@
+import secrets
+
+from db import connect
+from security import password_hash
+
 MIN_PASSWORD = 15
 MAX_PASSWORD = 128
 MIN_DIFFERENT = 8
@@ -5,10 +10,23 @@ MIN_DIFFERENT = 8
 # Common password parts, longest first so that a whole pattern is removed in one go.
 COMMON_PARTS = (
     "1234567890", "qwertyuiop", "technician", "123456789", "asdfghjkl", "equipment",
-    "12345678", "football", "iloveyou", "password", "passw0rd", "p@ssword", "p@ssw0rd",
+    "12345678", "football", "password", "passw0rd", "p@ssword", "p@ssw0rd",
     "1234567", "letmein", "student", "welcome", "123456", "abc123", "dragon", "monkey",
     "qwerty", "12345", "admin", "1234", "loan",
 )
+
+
+def add_account(database, alias, role, password, *, must_change=False):
+    """Create an account with its own salt. The password itself is never stored."""
+    salt = secrets.token_bytes(16)
+    # Hashing is slow on purpose, so finish it before locking the database.
+    digest = password_hash(password, salt)
+    with connect(database, write=True) as connection:
+        connection.execute(
+            """INSERT INTO users (alias, role, salt, password_hash, must_change)
+               VALUES (?, ?, ?, ?, ?)""",
+            (alias, role, salt, digest, int(must_change)),
+        )
 
 
 def password_problem(password, alias):

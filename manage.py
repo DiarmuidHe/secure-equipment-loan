@@ -11,11 +11,12 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from flask import Flask, g, render_template
 
+from accounts import add_account
 from app import create_app, slot_label
 from db import SCHEMA, connect
 from security import (
-    MAX_PROOF_BYTES, MAX_RELEASE_BYTES, RELEASE_CONTEXT, generate_rsa, password_hash,
-    read_bounded, save_key_pair, sign, verify, verify_proof,
+    MAX_PROOF_BYTES, MAX_RELEASE_BYTES, RELEASE_CONTEXT, generate_rsa, read_bounded,
+    save_key_pair, sign, verify, verify_proof,
 )
 
 PROJECT = Path(__file__).resolve().parent
@@ -83,28 +84,18 @@ def init_instance(instance):
     save_key_pair(private, "release", generate_rsa())
     fingerprint = make_tls_files(private)
 
-    with connect(instance / "loans.sqlite3") as connection:
+    database = instance / "loans.sqlite3"
+    with connect(database) as connection:
         connection.executescript(SCHEMA)
-        credentials = []
-
-        for alias, role, must_change in [
-            ("student-a", "student", 0), ("student-b", "student", 0),
-            ("lab-tech", "technician", 1),
-        ]:
-            password = secrets.token_urlsafe(20)
-            salt = secrets.token_bytes(16)
-            connection.execute(
-                """INSERT INTO users (alias, role, salt, password_hash, must_change)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (alias, role, salt, password_hash(password, salt), must_change),
-            )
-            credentials.append((alias, password))
         connection.executemany(
             "INSERT INTO equipment (label, location) VALUES (?, ?)",
             [("Mirrorless camera", "Media lab"), ("Field audio recorder", "Media lab"),
              ("USB microscope", "Electronics lab")],
         )
-    return credentials, fingerprint
+    # The technician's setup password is for one use only, so mark it for replacement.
+    password = secrets.token_urlsafe(20)
+    add_account(database, "lab-tech", "technician", password, must_change=True)
+    return [("lab-tech", password)], fingerprint
 
 
 def create_baseline_preview():
