@@ -21,6 +21,7 @@ from security import (
 PROJECT = Path(__file__).resolve().parent
 INSTANCE_SETTING = "EQUIPMENT_LOAN_INSTANCE"
 DEFAULT_INSTANCE = Path.home() / "EquipmentLoanData" / "instance"
+CERTIFICATE_DAYS = 30
 
 
 def instance_path():
@@ -42,7 +43,8 @@ def make_tls_files(private):
         x509.CertificateBuilder()
         .subject_name(name).issuer_name(name).public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=30))
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=CERTIFICATE_DAYS))
         .add_extension(x509.SubjectAlternativeName([
             x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))
         ]), critical=False)
@@ -50,12 +52,24 @@ def make_tls_files(private):
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .sign(key, hashes.SHA256())
     )
-    (private / "tls-cert.pem").write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
-    (private / "tls-key.pem").write_bytes(key.private_bytes(
+    # Write both new files in full before replacing either of the current ones.
+    new_certificate, new_key = private / "tls-cert.new", private / "tls-key.new"
+    new_certificate.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+    new_key.write_bytes(key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     ))
+    os.replace(new_certificate, private / "tls-cert.pem")
+    os.replace(new_key, private / "tls-key.pem")
     return certificate.fingerprint(hashes.SHA256()).hex(":")
+
+
+def renew_certificate(instance):
+    # Replace only the HTTPS files. Contacts and signatures depend on the other keys.
+    private = instance / "private"
+    if not (private / "tls-key.pem").is_file():
+        raise ValueError("Run init before renewing the certificate.")
+    return make_tls_files(private)
 
 
 def init_instance(instance):
@@ -132,6 +146,7 @@ def main():
     parser = argparse.ArgumentParser(description="Manage the equipment loan demo.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
+    commands.add_parser("renew-cert", help="Replace only the HTTPS certificate and its key.")
     secure_server = commands.add_parser("serve", help="Start the secured HTTPS application.")
     secure_server.add_argument("--port", type=port_number, default=5447)
     baseline_server = commands.add_parser("serve-baseline", help="Start the read-only baseline preview.")
@@ -153,6 +168,10 @@ def main():
             credentials, fingerprint = init_instance(instance)
             for alias, password in credentials:
                 print(f"{alias}: {password}")
+            print("Local TLS certificate SHA-256 fingerprint:", fingerprint)
+        elif args.command == "renew-cert":
+            fingerprint = renew_certificate(instance)
+            print(f"New certificate valid for {CERTIFICATE_DAYS} days. Restart the app to use it.")
             print("Local TLS certificate SHA-256 fingerprint:", fingerprint)
         elif args.command == "serve":
             create_app(instance).run(

@@ -1,4 +1,5 @@
 import re
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +9,7 @@ from cryptography.exceptions import InvalidTag
 
 from app import create_app
 from db import connect
-from manage import init_instance
+from manage import init_instance, renew_certificate
 from security import open_contact, seal_contact, verify_proof
 
 ORIGIN = "https://127.0.0.1"
@@ -27,6 +28,34 @@ class ContactEncryptionTests(unittest.TestCase):
         self.assertEqual(open_contact(key, loan_id, stored), CONTACT_A)
         with self.assertRaises(InvalidTag):
             open_contact(key, "2" * 32, stored)
+
+
+class CertificateTests(unittest.TestCase):
+    def test_renewal_replaces_only_the_https_files(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
+        instance = Path(workspace) / "instance"
+        init_instance(instance)
+
+        def contents():
+            return {path.name: path.read_bytes() for path in instance.rglob("*") if path.is_file()}
+
+        before = contents()
+        renew_certificate(instance)
+        after = contents()
+
+        self.assertEqual(set(before), set(after))
+        changed = {name for name in before if before[name] != after[name]}
+        self.assertEqual(changed, {"tls-cert.pem", "tls-key.pem"})
+        # Loading the pair fails if the new certificate and key do not match.
+        private = instance / "private"
+        ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain(
+            private / "tls-cert.pem", private / "tls-key.pem"
+        )
+
+    def test_renewal_needs_an_existing_instance(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
+        with self.assertRaises(ValueError):
+            renew_certificate(Path(workspace) / "missing")
 
 
 class LoanTests(unittest.TestCase):
