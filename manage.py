@@ -1,5 +1,6 @@
 import argparse
 import ipaddress
+import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,20 @@ from security import (
     read_bounded, save_key_pair, sign, verify, verify_proof,
 )
 
-INSTANCE = Path(__file__).resolve().parent / "instance"
+PROJECT = Path(__file__).resolve().parent
+INSTANCE_SETTING = "EQUIPMENT_LOAN_INSTANCE"
+DEFAULT_INSTANCE = Path.home() / "EquipmentLoanData" / "instance"
+
+
+def instance_path():
+    # Keep live keys and data away from the source folder, which may be synced or shared.
+    path = Path(os.environ.get(INSTANCE_SETTING, DEFAULT_INSTANCE))
+    if not path.is_absolute():
+        raise ValueError(f"{INSTANCE_SETTING} must be a full path.")
+    path = path.resolve()
+    if path.is_relative_to(PROJECT):
+        raise ValueError(f"{INSTANCE_SETTING} must be outside the project folder.")
+    return path
 
 
 def make_tls_files(private):
@@ -45,7 +59,8 @@ def make_tls_files(private):
 
 
 def init_instance(instance):
-    instance.mkdir()  # Refuse to overwrite a previous database or rotate its keys.
+    # Refuse to overwrite a previous database or rotate its keys.
+    instance.mkdir(parents=True)
     private = instance / "private"
     private.mkdir()
     (private / "cookie.key").write_bytes(secrets.token_bytes(32))
@@ -131,15 +146,16 @@ def main():
     check.add_argument("--public-key", type=Path, required=True)
     args = parser.parse_args()
 
-    private = INSTANCE / "private"
     try:
+        instance = instance_path()
+        private = instance / "private"
         if args.command == "init":
-            credentials, fingerprint = init_instance(INSTANCE)
+            credentials, fingerprint = init_instance(instance)
             for alias, password in credentials:
                 print(f"{alias}: {password}")
             print("Local TLS certificate SHA-256 fingerprint:", fingerprint)
         elif args.command == "serve":
-            create_app(INSTANCE).run(
+            create_app(instance).run(
                 host="127.0.0.1", port=args.port, debug=False, use_reloader=False,
                 ssl_context=(str(private / "tls-cert.pem"), str(private / "tls-key.pem")),
             )
