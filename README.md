@@ -10,6 +10,14 @@ python -m venv .venv
 
 Save the demo usernames and passwords printed by `init`.
 
+The database, keys and audit log are stored in `EquipmentLoanData\instance` in your Windows user folder, outside this project. To use another location, set a full path before running any command.
+
+```powershell
+$env:EQUIPMENT_LOAN_INSTANCE = 'D:\PrivateData\equipment-loan'
+```
+
+The app refuses a relative path or a folder inside this project. Keep the location out of synced or shared folders.
+
 Start the app with this command each time you want to run it.
 
 ```powershell
