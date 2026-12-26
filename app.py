@@ -9,10 +9,13 @@ from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from flask import (
-    Flask, abort, g, make_response, redirect, render_template, request, session, url_for,
+    Flask, abort, flash, g, make_response, redirect, render_template, request, session, url_for,
 )
 from werkzeug.exceptions import HTTPException
 
+from accounts import (
+    MAX_PASSWORD, MIN_PASSWORD, add_account, change_password, password_problem,
+)
 from db import connect
 from security import make_proof, open_contact, password_matches, seal_contact, token_hash
 
@@ -101,7 +104,7 @@ def create_app(instance):
         if isinstance(token, str) and TOKEN.fullmatch(token):
             with connect(database) as connection:
                 g.user = connection.execute(
-                    """SELECT users.id, users.alias, users.role
+                    """SELECT users.id, users.alias, users.role, users.must_change
                        FROM sessions JOIN users ON users.id = sessions.user_id
                        WHERE sessions.token_hash = ? AND sessions.expires > ?""",
                     (token_hash(token), int(time.time())),
@@ -113,7 +116,10 @@ def create_app(instance):
                     or not secrets.compare_digest(provided[0], expected)):
                 audit("csrf", "denied")
                 abort(400, "Reload the page and submit the form again.")
-
+        # A one-time password only gives access to the page that replaces it.
+        if (g.user and g.user["must_change"]
+                and request.endpoint not in ("password_page", "logout", "static")):
+            return redirect(url_for("password_page"), code=303)
     @app.after_request
     def protect_response(response):
         response.headers["Cache-Control"] = "no-store"
@@ -138,6 +144,59 @@ def create_app(instance):
             abort(403, "Your account cannot perform that action.")
         return g.user
 
+    def attempt_allowed():
+        # Count each sign-in or sign-up before doing any slow password work.
+        minute = int(time.time()) // 60
+        with connect(database, write=True) as connection:
+            limit = connection.execute("SELECT minute, attempts FROM login_window").fetchone()
+            attempts = limit["attempts"] if limit["minute"] == minute else 0
+            if attempts >= LOGIN_LIMIT:
+                return False
+            connection.execute(
+                "UPDATE login_window SET minute = ?, attempts = ? WHERE id = 1",
+                (minute, attempts + 1),
+            )
+        return True
+
+    @app.route("/signup", methods=["GET", "POST"])
+    def signup():
+        if g.user:
+            return redirect(url_for("dashboard"))
+
+        def page(error=None, alias="", status=200):
+            return render_template(
+                "signup.html", error=error, alias=alias,
+                min_password=MIN_PASSWORD, max_password=MAX_PASSWORD,
+            ), status
+
+        if request.method == "GET":
+            return page()
+
+        alias = form_value("alias")
+        password = form_value("password")
+        if not ALIAS.fullmatch(alias):
+            error = "Use 3 to 24 lowercase letters, numbers or hyphens, starting with a letter."
+        elif password != form_value("repeat"):
+            error = "The two passwords do not match."
+        else:
+            error = password_problem(password, alias)
+        if error:
+            audit("signup", "invalid")
+            return page(error, alias, 400)
+        if not attempt_allowed():
+            audit("signup", "limited")
+            return page("Try again in one minute.", alias, 429)
+
+        try:
+            # The server chooses the role. Nothing in the form can change it.
+            add_account(database, alias, "student", password)
+        except sqlite3.IntegrityError:
+            audit("signup", "conflict")
+            return page("That username is already taken.", alias, 409)
+        audit("signup", "accepted")
+        flash("Your account is ready. Sign in to continue.")
+        return redirect(url_for("login"), code=303)
+
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if g.user:
@@ -153,23 +212,13 @@ def create_app(instance):
 
         # Count an attempt before running the expensive password check.
         now = int(time.time())
-        minute = now // 60
-        with connect(database, write=True) as connection:
-            limit = connection.execute("SELECT minute, attempts FROM login_window").fetchone()
-            allowed = limit["minute"] != minute or limit["attempts"] < LOGIN_LIMIT
-            if allowed:
-                attempts = limit["attempts"] + 1 if limit["minute"] == minute else 1
-                connection.execute(
-                    "UPDATE login_window SET minute = ?, attempts = ? WHERE id = 1",
-                    (minute, attempts),
-                )
-                account = connection.execute(
-                    "SELECT id, salt, password_hash FROM users WHERE alias = ?", (alias,),
-                ).fetchone()
-
-        if not allowed:
+        if not attempt_allowed():
             audit("login", "limited")
             return render_template("login.html", error="Try again in one minute."), 429
+        with connect(database) as connection:
+            account = connection.execute(
+                "SELECT id, salt, password_hash FROM users WHERE alias = ?", (alias,),
+            ).fetchone()
         # Do comparable work for a well-formed alias that has no account.
         salt, expected = (account["salt"], account["password_hash"]) if account else (
             bytes(16), bytes(32)
@@ -190,6 +239,49 @@ def create_app(instance):
         g.user = account  # Attach the authenticated actor to this login audit event.
         audit("login", "accepted")
         return redirect(url_for("dashboard"), code=303)
+
+    @app.route("/password", methods=["GET", "POST"])
+    def password_page():
+        user = require_user()
+
+        def page(error=None, status=200):
+            return render_template(
+                "password.html", error=error,
+                min_password=MIN_PASSWORD, max_password=MAX_PASSWORD,
+            ), status
+
+        if request.method == "GET":
+            return page()
+
+        current = form_value("current")
+        password = form_value("password")
+        if password != form_value("repeat"):
+            error = "The two new passwords do not match."
+        elif password == current:
+            error = "Choose a password that is different from your current one."
+        else:
+            error = password_problem(password, user["alias"])
+        if error or len(current) > MAX_PASSWORD:
+            audit("password_change", "invalid")
+            return page(error or "Your current password is incorrect.", 400)
+        if not attempt_allowed():
+            audit("password_change", "limited")
+            return page("Try again in one minute.", 429)
+
+        # Ask for the current password so an unattended browser cannot be used to take over.
+        with connect(database) as connection:
+            account = connection.execute(
+                "SELECT salt, password_hash FROM users WHERE id = ?", (user["id"],),
+            ).fetchone()
+        if not password_matches(current, account["salt"], account["password_hash"]):
+            audit("password_change", "denied")
+            return page("Your current password is incorrect.", 403)
+
+        change_password(database, user["id"], password)
+        audit("password_change", "accepted")
+        session.clear()
+        flash("Your password has changed. Sign in with the new one.")
+        return redirect(url_for("login"), code=303)
 
     @app.post("/logout")
     def logout():

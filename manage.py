@@ -106,6 +106,7 @@ def create_baseline_preview():
     )
     # Generate the links used by the shared template without registering handlers for them.
     preview.add_url_rule("/logout", endpoint="logout", build_only=True)
+    preview.add_url_rule("/password", endpoint="password_page", build_only=True)
     preview.add_url_rule("/loans/<loan_id>", endpoint="loan_detail", build_only=True)
 
     @preview.get("/", endpoint="dashboard", defaults={"second_state": "approved"})

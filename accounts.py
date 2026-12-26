@@ -29,6 +29,18 @@ def add_account(database, alias, role, password, *, must_change=False):
         )
 
 
+def change_password(database, user_id, password):
+    """Replace a password and end every session that was opened with the old one."""
+    salt = secrets.token_bytes(16)
+    digest = password_hash(password, salt)
+    with connect(database, write=True) as connection:
+        connection.execute(
+            "UPDATE users SET salt = ?, password_hash = ?, must_change = 0 WHERE id = ?",
+            (salt, digest, user_id),
+        )
+        connection.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
 def password_problem(password, alias):
     """Return a message explaining why a new password is refused, or None if it is allowed."""
     if len(password) < MIN_PASSWORD:

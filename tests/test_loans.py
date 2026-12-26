@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from cryptography.exceptions import InvalidTag
 
-from accounts import add_account
+from accounts import add_account, change_password
 from app import create_app
 from db import connect
 from manage import init_instance, renew_certificate
@@ -70,6 +70,9 @@ class LoanTests(unittest.TestCase):
         for alias in ("student-a", "student-b"):
             self.passwords[alias] = secrets.token_urlsafe(20)
             add_account(self.database, alias, "student", self.passwords[alias])
+        # Setup creates the technician first, with a one time password that must be replaced.
+        self.passwords["lab-tech"] = secrets.token_urlsafe(20)
+        change_password(self.database, 1, self.passwords["lab-tech"])
         self.app = create_app(self.instance)
         self.app.config["TESTING"] = True
         self.addCleanup(self.app.extensions["loan_audit_handler"].close)

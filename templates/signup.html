@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Create account | Lab Equipment Loans{% endblock %}
+{% block content %}
+<section class="panel login">
+    <h1>Create account</h1>
+    {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="{{ url_for('signup') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <label for="alias">Username</label>
+        <input id="alias" name="alias" value="{{ alias }}" minlength="3" maxlength="24"
+               autocomplete="username" aria-describedby="alias-hint" required>
+        <p class="hint" id="alias-hint">Use lowercase letters, numbers or hyphens. Do not use your real name.</p>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password"
+               minlength="{{ min_password }}" maxlength="{{ max_password }}"
+               autocomplete="new-password" aria-describedby="password-hint" required>
+        <p class="hint" id="password-hint">Use at least {{ min_password }} characters. Several unrelated words work well.</p>
+        <label for="repeat">Repeat password</label>
+        <input id="repeat" name="repeat" type="password" maxlength="{{ max_password }}"
+               autocomplete="new-password" required>
+        <button>Create account</button>
+    </form>
+    <p>Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+</section>
+{% endblock %}
