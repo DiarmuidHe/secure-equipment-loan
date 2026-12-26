@@ -7,7 +7,8 @@ CREATE TABLE users (
     alias TEXT UNIQUE NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('student', 'technician')),
     salt BLOB NOT NULL,
-    password_hash BLOB NOT NULL
+    password_hash BLOB NOT NULL,
+    must_change INTEGER NOT NULL DEFAULT 0 CHECK (must_change IN (0, 1))
 );
 CREATE TABLE equipment (
     id INTEGER PRIMARY KEY,

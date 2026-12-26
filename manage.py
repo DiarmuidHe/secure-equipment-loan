@@ -86,14 +86,17 @@ def init_instance(instance):
     with connect(instance / "loans.sqlite3") as connection:
         connection.executescript(SCHEMA)
         credentials = []
-        for alias, role in [
-            ("student-a", "student"), ("student-b", "student"), ("lab-tech", "technician"),
+
+        for alias, role, must_change in [
+            ("student-a", "student", 0), ("student-b", "student", 0),
+            ("lab-tech", "technician", 1),
         ]:
             password = secrets.token_urlsafe(20)
             salt = secrets.token_bytes(16)
             connection.execute(
-                "INSERT INTO users (alias, role, salt, password_hash) VALUES (?, ?, ?, ?)",
-                (alias, role, salt, password_hash(password, salt)),
+                """INSERT INTO users (alias, role, salt, password_hash, must_change)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (alias, role, salt, password_hash(password, salt), must_change),
             )
             credentials.append((alias, password))
         connection.executemany(

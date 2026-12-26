@@ -1,7 +1,28 @@
 import secrets
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
 
 from accounts import MAX_PASSWORD, MIN_PASSWORD, password_problem
+from db import connect
+from manage import init_instance
+
+
+class SetupPasswordTests(unittest.TestCase):
+    def test_only_the_technician_setup_password_is_marked_for_change(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
+        instance = Path(workspace) / "instance"
+        init_instance(instance)
+
+        with connect(instance / "loans.sqlite3") as connection:
+            marked = connection.execute("SELECT alias FROM users WHERE must_change = 1").fetchall()
+        self.assertEqual([row["alias"] for row in marked], ["lab-tech"])
+
+        # The database itself refuses any value other than 0 or 1.
+        with self.assertRaises(sqlite3.IntegrityError):
+            with connect(instance / "loans.sqlite3", write=True) as connection:
+                connection.execute("UPDATE users SET must_change = 2")
 
 
 class PasswordRuleTests(unittest.TestCase):
