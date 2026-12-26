@@ -1,9 +1,9 @@
 :root {
     color-scheme: light;
     color: #18282c;
-    background: #edf4f2;
+    background: #ffffff;
     font: 100%/1.55 system-ui, sans-serif;
-    --accent: #125a53;
+    --accent: #0e3e8c;
     --line: #c9d9d6;
 }
 
@@ -14,7 +14,7 @@ a:hover { text-decoration-thickness: .14em; }
 :focus-visible { outline: 3px solid #c06a1a; outline-offset: 3px; }
 
 .wrap { width: min(66rem, calc(100% - 2rem)); margin-inline: auto; }
-.site-header { background: #153f3d; color: white; }
+.site-header { background: #0e3e8c; color: white; }
 .site-header nav, .actions {
     display: flex;
     align-items: center;
@@ -47,7 +47,7 @@ input, select {
     padding: .54rem;
     color: inherit;
     background: white;
-    border: 1px solid #728984;
+    border: 1px solid #0e3e8c;
     border-radius: .35rem;
     font: inherit;
 }
@@ -63,9 +63,9 @@ button, .button {
     text-decoration: none;
     cursor: pointer;
 }
-button:hover, .button:hover { background: #0c443f; }
+button:hover, .button:hover { background: #000; }
 .quiet { border-color: #accdca; background: transparent; }
-.hint { display: block; margin: 0 0 .6rem; color: #496260; font-size: .92rem; }
+.hint { display: block; margin: 0 0 .6rem; color: black; font-size: .92rem; }
 .notice { color: #802816; }
 .loan-list { list-style: none; margin: 0; padding: 0; }
 .loan-list li {
@@ -76,7 +76,7 @@ button:hover, .button:hover { background: #0c443f; }
     padding-block: .75rem;
 }
 .loan-list li + li { border-top: 1px solid var(--line); }
-.status { background: #e2efed; border-radius: .4rem; padding: .18rem .45rem; }
+.status { font-weight: 650; text-transform: capitalize;  }
 dl { overflow-wrap: anywhere; }
 dt { font-weight: 650; }
 dd { margin: 0 0 .75rem; }

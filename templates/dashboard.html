@@ -11,7 +11,7 @@
                     <label for="equipment">Equipment</label>
                     <select id="equipment" name="equipment" required>
                         {% for item in items %}
-                            <option value="{{ item.id }}">{{ item.label }} · {{ item.location }}</option>
+                            <option value="{{ item.id }}">{{ item.label }} | {{ item.location }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -45,7 +45,7 @@
         <li>
             <div>
                 <a href="{{ url_for('loan_detail', loan_id=loan.id) }}">{{ loan.label }}</a>
-                <span class="hint">{{ slot_label(loan.slot) }} · Ref {{ loan.id[:8] }}</span>
+                <span class="hint">{{ slot_label(loan.slot) }} | Ref {{ loan.id[:8] }}</span>
             </div>
             <span class="status">{{ loan.state | title }}</span>
         </li>
