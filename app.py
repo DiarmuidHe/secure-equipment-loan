@@ -23,6 +23,7 @@ from security import make_proof, open_contact, password_matches, seal_contact, t
 ALIAS = re.compile(r"[a-z][a-z0-9-]{2,23}")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 CONTACT = re.compile(r"[A-Za-z0-9_.+-]+@example\.test")
+LOAN_ID = re.compile(r"[0-9a-f]{32}")
 CONDITIONS = ("good", "wear noted")
 SESSION_TIME = 30 * 60
 
@@ -85,10 +86,17 @@ def create_app(instance):
     audit_log.addHandler(handler)
     app.extensions["loan_audit_handler"] = handler
 
-    def audit(action, outcome, reference="-"):
-        # Log fixed event names and internal references. Keep contact and tokens out.
-        actor = g.user["id"] if g.user else "-"
-        audit_log.info("actor=%s action=%s outcome=%s loan=%s", actor, action, outcome, reference)
+    def audit(action, outcome, loan="", account="-"):
+        # Log only fixed event names and internal IDs, never text that somebody typed.
+        actor = g.user["id"] if g.get("user") else "-"
+        loan = loan or (request.view_args or {}).get("loan_id", "")
+        if not LOAN_ID.fullmatch(loan):
+            loan = "-"  # A web address can hold any text, including a fake log entry.
+        g.audited = True
+        audit_log.info(
+            "actor=%s account=%s action=%s outcome=%s loan=%s",
+            actor, account, action, outcome, loan,
+        )
 
     def csrf_token():
         if "csrf" not in session:
@@ -132,6 +140,9 @@ def create_app(instance):
 
     @app.errorhandler(HTTPException)
     def error_page(error):
+        # Record any refused request that has not already been logged in more detail.
+        if request.endpoint and not g.get("audited"):
+            audit(request.endpoint, f"http_{error.code}")
         response = error.get_response()
         response.set_data(render_template("error.html", error=error))
         return response
@@ -178,11 +189,11 @@ def create_app(instance):
 
         try:
             # The server chooses the role. Nothing in the form can change it.
-            add_account(database, alias, "student", password)
+            new_id = add_account(database, alias, "student", password)
         except sqlite3.IntegrityError:
             audit("signup", "conflict")
             return page("That username is already taken.", alias, 409)
-        audit("signup", "accepted")
+        audit("signup", "accepted", account=new_id)
         flash("Your account is ready. Sign in to continue.")
         return redirect(url_for("login"), code=303)
 
@@ -196,24 +207,27 @@ def create_app(instance):
         alias = form_value("alias")
         password = form_value("password")
         if not ALIAS.fullmatch(alias) or not 1 <= len(password) <= 128:
-            audit("login", "invalid")
+            audit("login", "invalid", account="unknown")
             return render_template("login.html", error="Sign-in details are invalid."), 401
 
-        # Count an attempt before running the expensive password check.
-        now = int(time.time())
-        if not limiter.allow(alias):
-            audit("login", "limited")
-            return render_template("login.html", error="Try again in one minute."), 429
         with connect(database) as connection:
             account = connection.execute(
                 "SELECT id, salt, password_hash FROM users WHERE alias = ?", (alias,),
             ).fetchone()
+        # The username could be a password typed in the wrong box, so log an ID instead.
+        target = account["id"] if account else "unknown"
+
+        # Count an attempt before running the expensive password check.
+        now = int(time.time())
+        if not limiter.allow(alias):
+            audit("login", "limited", account=target)
+            return render_template("login.html", error="Try again in one minute."), 429
         # Do comparable work for a well-formed alias that has no account.
         salt, expected = (account["salt"], account["password_hash"]) if account else (
             bytes(16), bytes(32)
         )
         if not password_matches(password, salt, expected) or account is None:
-            audit("login", "denied")
+            audit("login", "denied", account=target)
             return render_template("login.html", error="Sign-in details are invalid."), 401
 
         token = secrets.token_urlsafe(32)
@@ -346,7 +360,7 @@ def create_app(instance):
 
     def find_loan(connection, loan_id, *, owner_only=False):
         user = require_user()
-        if not re.fullmatch(r"[0-9a-f]{32}", loan_id):
+        if not LOAN_ID.fullmatch(loan_id):
             abort(404)
         if owner_only or user["role"] == "student":
             record = connection.execute(

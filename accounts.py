@@ -17,16 +17,16 @@ COMMON_PARTS = (
 
 
 def add_account(database, alias, role, password, *, must_change=False):
-    """Create an account with its own salt. The password itself is never stored."""
+    """Create an account with its own salt and return its ID. The password is never stored."""
     salt = secrets.token_bytes(16)
     # Hashing is slow on purpose, so finish it before locking the database.
     digest = password_hash(password, salt)
     with connect(database, write=True) as connection:
-        connection.execute(
+        return connection.execute(
             """INSERT INTO users (alias, role, salt, password_hash, must_change)
                VALUES (?, ?, ?, ?, ?)""",
             (alias, role, salt, digest, int(must_change)),
-        )
+        ).lastrowid
 
 
 def change_password(database, user_id, password):
