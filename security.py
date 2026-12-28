@@ -9,6 +9,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from keys import SigningKey
+
 PASSWORD_ROUNDS = 600_000
 MAX_PROOF_BYTES = 8_192
 MAX_RELEASE_BYTES = 4 * 1024 * 1024
@@ -70,10 +72,15 @@ def save_key_pair(directory, name, private_key):
 
 
 def sign(private_path, data):
-    key = serialization.load_pem_private_key(read_bounded(private_path, 8192), password=None)
-    return key.sign(
-        data, padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256()
-    )
+    with SigningKey(private_path) as pem:
+        key = serialization.load_pem_private_key(pem, password=None)
+        try:
+            return key.sign(
+                data, padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32),
+                hashes.SHA256(),
+            )
+        finally:
+            del key  # Release the loaded key before the file contents are cleared.
 
 
 def verify(public_path, data, signature):

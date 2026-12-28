@@ -17,7 +17,9 @@ from accounts import (
     MAX_PASSWORD, MIN_PASSWORD, add_account, change_password, password_problem,
 )
 from db import connect
+from keys import ContactKey
 from limits import AttemptLimiter
+from loan_rules import SlotRules
 from security import make_proof, open_contact, password_matches, seal_contact, token_hash
 
 ALIAS = re.compile(r"[a-z][a-z0-9-]{2,23}")
@@ -333,7 +335,8 @@ def create_app(instance):
             abort(400, "Use a listed time and a fictional contact ending in @example.test.")
 
         loan_id = secrets.token_hex(16)
-        encrypted = seal_contact((private / "contact.key").read_bytes(), loan_id, contact)
+        with ContactKey(private / "contact.key") as key:
+            encrypted = seal_contact(key, loan_id, contact)
         try:
             with connect(database, write=True) as connection:
                 item = connection.execute(
@@ -380,7 +383,8 @@ def create_app(instance):
         with connect(database) as connection:
             record = find_loan(connection, loan_id)
         try:
-            contact = open_contact((private / "contact.key").read_bytes(), loan_id, record["contact"])
+            with ContactKey(private / "contact.key") as key:
+                contact = open_contact(key, loan_id, record["contact"])
         except (InvalidTag, ValueError):
             audit("contact_integrity", "failed", loan_id)
             abort(500, "The contact record could not be read safely.")
@@ -411,11 +415,10 @@ def create_app(instance):
                 record = find_loan(connection, loan_id)
                 if record["state"] not in source_states:
                     abort(409, "That action is unavailable in the current loan state.")
-                slot_now = current_slot()
-                if action == "approve" and record["slot"] < slot_now:
-                    abort(409, "That time slot has already passed.")
-                if action == "collect" and record["slot"] != slot_now:
-                    abort(409, "Record pickup during the approved hour.")
+                if action in SlotRules.ALLOWED:
+                    problem = SlotRules(record["slot"], current_slot()).problem(action)
+                    if problem:
+                        abort(409, problem)
                 # Store a durable return reference and time so later downloads attest to one event.
                 proof_id = secrets.token_hex(16) if action == "return" else None
                 returned_at = (
