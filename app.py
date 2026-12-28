@@ -17,6 +17,7 @@ from accounts import (
     MAX_PASSWORD, MIN_PASSWORD, add_account, change_password, password_problem,
 )
 from db import connect
+from limits import AttemptLimiter
 from security import make_proof, open_contact, password_matches, seal_contact, token_hash
 
 ALIAS = re.compile(r"[a-z][a-z0-9-]{2,23}")
@@ -24,7 +25,6 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 CONTACT = re.compile(r"[A-Za-z0-9_.+-]+@example\.test")
 CONDITIONS = ("good", "wear noted")
 SESSION_TIME = 30 * 60
-LOGIN_LIMIT = 12
 
 LOAN_FIELDS = """
     SELECT loans.*, equipment.label
@@ -144,19 +144,8 @@ def create_app(instance):
             abort(403, "Your account cannot perform that action.")
         return g.user
 
-    def attempt_allowed():
-        # Count each sign-in or sign-up before doing any slow password work.
-        minute = int(time.time()) // 60
-        with connect(database, write=True) as connection:
-            limit = connection.execute("SELECT minute, attempts FROM login_window").fetchone()
-            attempts = limit["attempts"] if limit["minute"] == minute else 0
-            if attempts >= LOGIN_LIMIT:
-                return False
-            connection.execute(
-                "UPDATE login_window SET minute = ?, attempts = ? WHERE id = 1",
-                (minute, attempts + 1),
-            )
-        return True
+    # Each attempt is counted before doing any slow password work.
+    limiter = AttemptLimiter(database)
 
     @app.route("/signup", methods=["GET", "POST"])
     def signup():
@@ -183,7 +172,7 @@ def create_app(instance):
         if error:
             audit("signup", "invalid")
             return page(error, alias, 400)
-        if not attempt_allowed():
+        if not limiter.allow():
             audit("signup", "limited")
             return page("Try again in one minute.", alias, 429)
 
@@ -212,7 +201,7 @@ def create_app(instance):
 
         # Count an attempt before running the expensive password check.
         now = int(time.time())
-        if not attempt_allowed():
+        if not limiter.allow(alias):
             audit("login", "limited")
             return render_template("login.html", error="Try again in one minute."), 429
         with connect(database) as connection:
@@ -264,7 +253,7 @@ def create_app(instance):
         if error or len(current) > MAX_PASSWORD:
             audit("password_change", "invalid")
             return page(error or "Your current password is incorrect.", 400)
-        if not attempt_allowed():
+        if not limiter.allow(user["alias"]):
             audit("password_change", "limited")
             return page("Try again in one minute.", 429)
 

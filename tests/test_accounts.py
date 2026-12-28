@@ -110,7 +110,7 @@ class SignUpTests(WebTests):
         self.assertNotIn("new-student", self.roles())
 
     def test_sign_ups_are_limited(self):
-        with patch("app.LOGIN_LIMIT", 1), patch("app.time.time", return_value=1_893_456_000):
+        with patch("limits.OVERALL_LIMIT", 1), patch("app.time.time", return_value=1_893_456_000):
             self.assertEqual(self.sign_up(alias="first-user").status_code, 303)
             self.assertEqual(self.sign_up(alias="second-user").status_code, 429)
         self.assertNotIn("second-user", self.roles())

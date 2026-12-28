@@ -44,14 +44,6 @@ CREATE TABLE sessions (
     expires INTEGER NOT NULL
 );
 CREATE INDEX sessions_by_expiry ON sessions(expires);
-
--- This local demo uses a shared limit for all attempts from the loopback browser.
-CREATE TABLE login_window (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    minute INTEGER NOT NULL,
-    attempts INTEGER NOT NULL
-);
-INSERT INTO login_window VALUES (1, 0, 0);
 """
 
 
