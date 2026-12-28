@@ -18,6 +18,12 @@ $env:EQUIPMENT_LOAN_INSTANCE = 'D:\PrivateData\equipment-loan'
 
 The app refuses a relative path or a folder inside this project. Keep the location out of synced or shared folders.
 
+`init` limits the key folder to your own account. If your instance was created before this was added, run this command once.
+
+```powershell
+.\.venv\Scripts\python.exe .\manage.py protect-keys
+```
+
 Start the app with this command each time you want to run it.
 
 ```powershell

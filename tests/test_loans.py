@@ -1,6 +1,8 @@
 import re
 import secrets
 import ssl
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +60,24 @@ class CertificateTests(unittest.TestCase):
         workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
         with self.assertRaises(ValueError):
             renew_certificate(Path(workspace) / "missing")
+
+
+class KeyFolderTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "This test reads Windows permissions.")
+    def test_only_one_account_can_open_the_keys(self):
+        workspace = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
+        instance = Path(workspace) / "instance"
+        init_instance(instance)
+        renew_certificate(instance)  # Replaced files must be protected too.
+
+        private = instance / "private"
+        for path in (private, *private.iterdir()):
+            with self.subTest(name=path.name):
+                listed = subprocess.run(
+                    ["icacls", path], capture_output=True, text=True, check=True
+                ).stdout
+                self.assertEqual(listed.count(":("), 1)  # One entry means one account.
+                self.assertIn("(F)", listed)
 
 
 class LoanTests(unittest.TestCase):

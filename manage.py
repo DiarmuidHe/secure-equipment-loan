@@ -2,6 +2,7 @@ import argparse
 import ipaddress
 import os
 import secrets
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -33,6 +34,26 @@ def instance_path():
     if path.is_relative_to(PROJECT):
         raise ValueError(f"{INSTANCE_SETTING} must be outside the project folder.")
     return path
+
+
+def protect_keys(private):
+    """Give the key folder, and every file in it, to the current account only."""
+    if not private.is_dir():
+        raise ValueError("Run init before protecting the keys.")
+    if os.name != "nt":
+        private.chmod(0o700)
+        return
+    # Use full paths and separate arguments, so no other program or command can be run instead.
+    system = Path(os.environ["SYSTEMROOT"]) / "System32"
+    account = subprocess.run(
+        [system / "whoami.exe", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True,
+    ).stdout.strip().split(",")[-1].strip('"')
+    result = subprocess.run(
+        [system / "icacls.exe", private, "/inheritance:r", "/grant:r", f"*{account}:(OI)(CI)F"],
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise ValueError("Windows could not protect the key folder.")
 
 
 def make_tls_files(private):
@@ -77,6 +98,7 @@ def init_instance(instance):
     instance.mkdir(parents=True)
     private = instance / "private"
     private.mkdir()
+    protect_keys(private)  # Do this first, so the keys are never written to an open folder.
     (private / "cookie.key").write_bytes(secrets.token_bytes(32))
     (private / "contact.key").write_bytes(secrets.token_bytes(32))
     save_key_pair(private, "return", generate_rsa())
@@ -116,6 +138,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("renew-cert", help="Replace only the HTTPS certificate and its key.")
+    commands.add_parser("protect-keys", help="Limit the key folder to your own account.")
     secure_server = commands.add_parser("serve", help="Start the secured HTTPS application.")
     secure_server.add_argument("--port", type=port_number, default=5447)
     receipt = commands.add_parser("verify-return")
@@ -140,6 +163,9 @@ def main():
             fingerprint = renew_certificate(instance)
             print(f"New certificate valid for {CERTIFICATE_DAYS} days. Restart the app to use it.")
             print("Local TLS certificate SHA-256 fingerprint:", fingerprint)
+        elif args.command == "protect-keys":
+            protect_keys(private)
+            print("Only your account can now open the key folder.")
         elif args.command == "serve":
             create_app(instance).run(
                 host="127.0.0.1", port=args.port, debug=False, use_reloader=False,
