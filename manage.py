@@ -9,10 +9,9 @@ from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from flask import Flask, g, render_template
 
 from accounts import add_account
-from app import create_app, slot_label
+from app import create_app
 from db import SCHEMA, connect
 from security import (
     MAX_PROOF_BYTES, MAX_RELEASE_BYTES, RELEASE_CONTEXT, generate_rsa, read_bounded,
@@ -98,31 +97,6 @@ def init_instance(instance):
     return [("lab-tech", password)], fingerprint
 
 
-def create_baseline_preview():
-    preview = Flask(__name__)
-    preview.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
-    preview.jinja_env.globals.update(
-        slot_label=slot_label, csrf_token=lambda: "preview-only"
-    )
-    # Generate the links used by the shared template without registering handlers for them.
-    preview.add_url_rule("/logout", endpoint="logout", build_only=True)
-    preview.add_url_rule("/password", endpoint="password_page", build_only=True)
-    preview.add_url_rule("/loans/<loan_id>", endpoint="loan_detail", build_only=True)
-
-    @preview.get("/", endpoint="dashboard", defaults={"second_state": "approved"})
-    @preview.get("/expected-secured", defaults={"second_state": "pending"})
-    def queue(second_state):
-        g.user = {"alias": "lab-tech", "role": "technician"}
-        camera = {"label": "Mirrorless camera", "slot": 1_893_456_000}
-        loans = [
-            {**camera, "id": "1" * 32, "state": "approved"},
-            {**camera, "id": "2" * 32, "state": second_state},
-        ]
-        return render_template("dashboard.html", loans=loans)
-
-    return preview
-
-
 def port_number(value):
     port = int(value)
     if not 1 <= port <= 65535:
@@ -144,8 +118,6 @@ def main():
     commands.add_parser("renew-cert", help="Replace only the HTTPS certificate and its key.")
     secure_server = commands.add_parser("serve", help="Start the secured HTTPS application.")
     secure_server.add_argument("--port", type=port_number, default=5447)
-    baseline_server = commands.add_parser("serve-baseline", help="Start the read-only baseline preview.")
-    baseline_server.add_argument("--port", type=port_number, default=5448)
     receipt = commands.add_parser("verify-return")
     receipt.add_argument("confirmation", type=Path)
     receipt.add_argument("--public-key", type=Path, required=True)
@@ -172,11 +144,6 @@ def main():
             create_app(instance).run(
                 host="127.0.0.1", port=args.port, debug=False, use_reloader=False,
                 ssl_context=(str(private / "tls-cert.pem"), str(private / "tls-key.pem")),
-            )
-        elif args.command == "serve-baseline":
-            print(f"Open the baseline preview at http://localhost:{args.port}/", flush=True)
-            create_baseline_preview().run(
-                host="127.0.0.1", port=args.port, debug=False, use_reloader=False,
             )
         elif args.command == "verify-return":
             verify_proof(read_bounded(args.confirmation, MAX_PROOF_BYTES), args.public_key)

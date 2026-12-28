@@ -39,11 +39,3 @@ Run the tests with this command. They use temporary keys and data, not the live 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
-
-To run the optional baseline preview, open a second PowerShell window in the same folder and run this command.
-
-```powershell
-.\.venv\Scripts\python.exe .\manage.py serve-baseline
-```
-
-Open [http://localhost:5448/](http://localhost:5448/).
