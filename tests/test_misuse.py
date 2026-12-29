@@ -3,6 +3,7 @@ import json
 import re
 import time
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from cryptography.exceptions import InvalidSignature
 
@@ -87,6 +88,32 @@ class MisuseTests(WebTests):
             with self.subTest(token=token):
                 self.assertEqual(self.post("/loans", {**form, "csrf": token}).status_code, 400)
         self.assertEqual(self.post("/loans", form).status_code, 303)
+
+    def test_oversized_request_is_refused_and_recorded(self):
+        def padded(size):
+            # Pad a valid loan form, so its size is the only reason to refuse it.
+            body = urlencode(self.loan_form()) + "&padding="
+            return body + "x" * (size - len(body))
+
+        def send(size):
+            return self.client.post(
+                "/loans", data=padded(size), base_url=ORIGIN,
+                content_type="application/x-www-form-urlencoded",
+            )
+
+        def loan_count():
+            with connect(self.database) as connection:
+                return connection.execute("SELECT COUNT(*) FROM loans").fetchone()[0]
+
+        self.sign_in()
+        self.assertEqual(send(4097).status_code, 413)
+        self.assertEqual(loan_count(), 0)
+        log = self.database.with_name("audit.log").read_text(encoding="utf-8")
+        self.assertIn("outcome=http_413", log)
+
+        # The same form is accepted when it is exactly at the limit.
+        self.assertEqual(send(4096).status_code, 303)
+        self.assertEqual(loan_count(), 1)
 
     def test_copied_cookie_stops_working_after_sign_out(self):
         self.sign_in()
